@@ -1,0 +1,7 @@
+- insert:
+    - id: action-cards
+      name: '@deepseek-ai/dsh-action-cards'
+    - id: client-ui-action-cards
+      name: '@deepseek-ai/dsh-client-ui-action-cards'
+    - id: learning-quiz
+      name: '@local/dsh-learning-quiz'

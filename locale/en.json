@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Learning quiz",
+    "description": "Offers an interactive Kahoot-style quiz card when you want to learn a concept from scratch or be quizzed on one, and records your answers so the assistant can follow up later.",
+    "detail": "docs/DETAIL.md"
+  }
+}

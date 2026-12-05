@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "学习测验",
+    "description": "当你想入门某个概念、或想考考自己时，在聊天中提供交互式 Kahoot 风格测验卡片，并记录你的作答供助手后续跟进。",
+    "detail": "docs/DETAIL.md"
+  }
+}

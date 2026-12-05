@@ -1,0 +1,5 @@
+.DS_Store
+._*
+*.tgz
+dist/
+node_modules/
