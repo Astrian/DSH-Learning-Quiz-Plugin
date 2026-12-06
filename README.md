@@ -71,6 +71,16 @@ scripts/pack.py          构建可安装的 tgz（排除 macOS `._*` 文件）
 - 卡片数据契约：`details.groups[].questions[]`，每题含 `prompt`、`answer[]`、`incorrectOptions[]`，每个选项含 `text` 与 `explanation`。
 - 判分在 Host 侧（`computeResults`），客户端只负责收集作答和渲染结果，不参与判定。
 
+## 发布
+
+tag 必须与 `package.json` 的 `version` 一致，CI 会拒绝不匹配的推送：
+
+1. 修改 `package.json` 的 `version` 并提交；
+2. 打 tag 并推送：`git tag v1.0.6 && git push origin v1.0.6`；
+3. `.github/workflows/release.yml` 会自动构建 tgz、校验产物没有 `._*` 成员、生成 `SHA256SUMS.txt`，并以该 tag 创建 GitHub Release，附带 tgz 与校验和。
+
+Release 里的 tgz 直链可以直接作为安装 spec 使用：`https://github.com/<owner>/<repo>/releases/download/v1.0.6/local-dsh-learning-quiz-1.0.6.tgz`。
+
 ## （不）授权
 
 此插件使用「不授权」（Unlicence）协议。这意味着此代码库已在公有领域，任何人可以修改、重分发和销售。详见 [UNLICENSE](./UNLICENSE)。
@@ -144,6 +154,16 @@ scripts/pack.py          Builds an installable .tgz (excluding macOS `._*` files
 - **Do not use macOS's built-in `tar` to package**: it writes `com.apple.provenance` extended attributes as AppleDouble entries (`package/locale/._en.json`), causing DSH to error out when scanning locales because `._en` is not a valid language ID. `scripts/pack.py` builds the archive with Python's `tarfile` and verifies that no such entries exist afterward.
 - Card data contract: `details.groups[].questions[]`, where each question has `prompt`, `answer[]`, and `incorrectOptions[]`, and each option has `text` and `explanation`.
 - Grading runs on the Host side (`computeResults`); the client only collects answers and renders results without performing grading.
+
+### Releasing
+
+The tag must match `package.json`'s `version`; CI rejects a mismatch:
+
+1. Bump `version` in `package.json` and commit it;
+2. Tag and push: `git tag v1.0.6 && git push origin v1.0.6`;
+3. `.github/workflows/release.yml` builds the tarball, checks that it contains no `._*` members, writes `SHA256SUMS.txt`, and creates a GitHub Release for the tag with both assets attached.
+
+The release asset URL can be used directly as an install spec: `https://github.com/<owner>/<repo>/releases/download/v1.0.6/local-dsh-learning-quiz-1.0.6.tgz`.
 
 ### (Un)license
 
