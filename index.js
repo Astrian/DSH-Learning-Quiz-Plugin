@@ -1,6 +1,5 @@
 /** Learning quiz card: the LLM proposes a Kahoot-style inline quiz, records the user's answers, and lets the LLM check them later. */
 import { readFile } from 'node:fs/promises'
-import { z } from 'zod'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { BUNDLED_SKILL_RANK } from '@deepseek-ai/dsh-skill'
 
@@ -89,46 +88,161 @@ export function normalizeDetails(raw) {
 
 // ---------------------------------------------------------------------------
 // Quiz data schemas
+//
+// These use a small built-in validator instead of zod so the bundle carries no
+// runtime dependency: a linked local directory, a `file:` tarball and a GitHub
+// install all resolve it the same way. The contract `dsh-action-cards` relies
+// on is kept exactly — `safeParse(value)` answers `{ success: true, data }` or
+// `{ success: false, error: { issues } }`, and every issue carries a `path`
+// array plus a `message`, so DSH can render `details.groups.0.questions.0: ...`.
 // ---------------------------------------------------------------------------
 
-const optionSchema = z.object({
-  text: z.string().min(1),
-  explanation: z.string().min(1),
+/** Render an unexpected value the way a type-mismatch message expects it. */
+function describe(value) {
+  if (value === null) return 'null'
+  if (Array.isArray(value)) return 'array'
+  if (typeof value === 'number' && !Number.isFinite(value)) return String(value)
+  return typeof value
+}
+
+const issue = (path, message) => ({ path, message })
+
+/** A value the validator accepted, carrying the data it may have cleaned up. */
+const accepted = (data) => ({ data })
+
+/** A rejection; `path` is relative to this node and prefixed by its parents. */
+const rejected = (path, message) => ({ issues: [issue(path, message)] })
+
+/** Prefix every issue path produced by a child validator with one segment. */
+function at(result, segment) {
+  if (!result.issues) return result
+  return { issues: result.issues.map((entry) => issue([segment, ...entry.path], entry.message)) }
+}
+
+/** String of at least `min` characters. */
+function string(min = 0) {
+  return (value) => {
+    if (typeof value !== 'string') return rejected([], `Invalid input: expected string, received ${describe(value)}`)
+    if (value.length < min) return rejected([], `Too small: expected string to have >=${min} characters`)
+    return accepted(value)
+  }
+}
+
+/** Integer of at least `min`. */
+function integer(min = Number.NEGATIVE_INFINITY) {
+  return (value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return rejected([], `Invalid input: expected number, received ${describe(value)}`)
+    }
+    // `value` is already known to be a finite number, which is how zod words it too.
+    if (!Number.isInteger(value)) return rejected([], 'Invalid input: expected int, received number')
+    if (value < min) return rejected([], `Too small: expected number to be >=${min}`)
+    return accepted(value)
+  }
+}
+
+const boolean = (value) =>
+  typeof value === 'boolean' ? accepted(value) : rejected([], `Invalid input: expected boolean, received ${describe(value)}`)
+
+/** Array of `item`, at least `min` entries. */
+function array(item, min = 0) {
+  return (value) => {
+    if (!Array.isArray(value)) return rejected([], `Invalid input: expected array, received ${describe(value)}`)
+    const issues = []
+    if (value.length < min) issues.push(issue([], `Too small: expected array to have >=${min} items`))
+    const data = []
+    value.forEach((entry, index) => {
+      const result = item(entry)
+      if (result.issues) issues.push(...at(result, index).issues)
+      else data.push(result.data)
+    })
+    return issues.length ? { issues } : accepted(data)
+  }
+}
+
+/** Object of `shape`; unknown keys are dropped, as zod's default object does. */
+function object(shape) {
+  return (value) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return rejected([], `Invalid input: expected object, received ${describe(value)}`)
+    }
+    const issues = []
+    const data = {}
+    for (const [key, validator] of Object.entries(shape)) {
+      const result = validator(value[key])
+      if (result.issues) issues.push(...at(result, key).issues)
+      else data[key] = result.data
+    }
+    return issues.length ? { issues } : accepted(data)
+  }
+}
+
+/** Apply `fallback` when the key is missing, as zod's `.default` does. */
+function defaulted(validator, fallback) {
+  return (value) => (value === undefined ? accepted(fallback) : validator(value))
+}
+
+/** Reject a value the shape accepted; the issue stays at this node's path. */
+function refine(validator, test, message) {
+  return (value) => {
+    const result = validator(value)
+    if (result.issues) return result
+    return test(result.data) ? result : rejected([], message)
+  }
+}
+
+/** Normalize the input before validating it, as zod's `z.preprocess` does. */
+function preprocess(transform, validator) {
+  return (value) => validator(transform(value))
+}
+
+/** Wrap a validator in the `safeParse` surface DSH calls. */
+function schema(validator) {
+  return {
+    safeParse(value) {
+      const result = validator(value)
+      return result.issues ? { success: false, error: { issues: result.issues } } : { success: true, data: result.data }
+    },
+  }
+}
+
+const optionSchema = object({
+  text: string(1),
+  explanation: string(1),
 })
 
-const questionSchema = z
-  .object({
-    prompt: z.string().min(1),
-    answer: z.array(optionSchema).default([]),
-    incorrectOptions: z.array(optionSchema).default([]),
-  })
-  .refine((q) => q.answer.length + q.incorrectOptions.length >= 2, {
-    message: 'Each question must have at least 2 options in total across answer and incorrectOptions',
-  })
+const questionSchema = refine(
+  object({
+    prompt: string(1),
+    answer: defaulted(array(optionSchema), []),
+    incorrectOptions: defaulted(array(optionSchema), []),
+  }),
+  (q) => q.answer.length + q.incorrectOptions.length >= 2,
+  'Each question must have at least 2 options in total across answer and incorrectOptions',
+)
 
-const groupSchema = z.object({
-  title: z.string().min(1),
-  questions: z.array(questionSchema).min(1),
+const groupSchema = object({
+  title: string(1),
+  questions: array(questionSchema, 1),
 })
 
 /** Validated `details` of a `start_quiz` card. */
-export const detailsSchema = z.preprocess(
-  normalizeDetails,
-  z.object({
-    groups: z.array(groupSchema).min(1),
-  }),
+export const detailsSchema = schema(
+  preprocess(normalizeDetails, object({ groups: array(groupSchema, 1) })),
 )
 
-const answerSchema = z.object({
-  group: z.number().int().nonnegative(),
-  question: z.number().int().nonnegative(),
-  selected: z.array(z.number().int().nonnegative()),
+const answerSchema = object({
+  group: integer(0),
+  question: integer(0),
+  selected: array(integer(0)),
 })
 
-export const submitPayloadSchema = z.object({
-  answers: z.array(answerSchema).min(1),
-  finished: z.boolean().default(false),
-})
+export const submitPayloadSchema = schema(
+  object({
+    answers: array(answerSchema, 1),
+    finished: defaulted(boolean, false),
+  }),
+)
 
 function totalQuestions(details) {
   return details.groups.reduce((count, group) => count + group.questions.length, 0)

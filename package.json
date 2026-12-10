@@ -22,7 +22,6 @@
     "pack": "python3 scripts/pack.py"
   },
   "peerDependencies": {
-    "zod": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-skill": "*"
   },
